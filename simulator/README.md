@@ -314,7 +314,7 @@ python simulator/bin/check_scenarios.py ../arolla-main .
 ```
 
 `bin/check_scenarios.py` runs all scenarios in `experiments/yaml` using both versions of the code and
-reports which scenarios produce different results. 
+reports which scenarios produce different results. To save time, each scenario stops 5 seconds after its last fault ends.
 GitHub Actions runs both checks on every pull request that modifies `simulator/`.
 If a change affects the results of a scenario, the scenario check fails. The pull request must document
 which scenarios are affected and why.
