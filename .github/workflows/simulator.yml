@@ -4,6 +4,8 @@ name: simulator
 
 on:
   pull_request:
+    # ready_for_review: trigger when draft PR is marked as ready.
+    types: [opened, synchronize, reopened, ready_for_review]
     paths: ["simulator/**", ".github/workflows/simulator.yml"]
   push:
     branches: [main]
@@ -18,6 +20,8 @@ concurrency:
 
 jobs:
   unit-tests:
+    # Skip draft PRs
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -35,7 +39,7 @@ jobs:
 
   check-scenarios:
     # This job only runs for PRs
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' && !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
