@@ -64,6 +64,7 @@ def test_every_breaker_type_loads_with_its_fields(kind):
     ("failure_threshold", 1.5),
     ("failure_threshold", -0.1),
     ("success_threshold", 1.5),
+    ("success_threshold", -0.1),
 ])
 def test_breaker_thresholds_are_ratios(field, value):
     """Test that a breaker threshold outside 0..1 is refused"""
@@ -144,10 +145,15 @@ def test_clients_sharing_a_budget_share_one_policy_and_keep_its_refill_rate():
     assert clients[0].cfg.retry.min_retries_per_sec == 3
 
 
-def test_aimd_starts_between_its_floor_and_its_ceiling():
+@pytest.mark.parametrize("min_rps, initial_rps, max_rps", [
+    (50, 30, 100),  # starts below its floor
+    (1, 30, 10),    # starts above its ceiling
+])
+def test_aimd_starts_between_its_floor_and_its_ceiling(min_rps, initial_rps, max_rps):
     """Test that an AIMD budget is refused unless min_rps <= initial_rps <= max_rps"""
+    budget = f"{{min_rps: {min_rps}, max_rps: {max_rps}, initial_rps: {initial_rps}}}"
     with pytest.raises(ValueError, match="min_rps <= initial_rps <= max_rps"):
-        load(scenario("aimd_global_retry_budget: {min_rps: 50, max_rps: 10, initial_rps: 30}"))
+        load(scenario(f"aimd_global_retry_budget: {budget}"))
 
 
 @pytest.mark.parametrize("p_fail", ["1.7", "-0.1", "[0.1, 1.7]"])
@@ -192,7 +198,10 @@ def test_client_names_are_unique():
 
 
 def test_a_client_targets_an_existing_service():
-    """Test that a client that targets an unknown service is refused"""
+    """Test that a client must target a service of the scenario"""
+    clients = "- {name: c, target_service: svc, workload: {base_rps: 10, duration_s: 1}}"
+    load(scenario(clients=clients))  # `svc` exists: accepted
+
     clients = "- {name: c, target_service: nope, workload: {base_rps: 10, duration_s: 1}}"
     with pytest.raises(ValueError, match="client 'c' targets unknown service 'nope'"):
         load(scenario(clients=clients))

@@ -10,6 +10,8 @@ The tests use service A with 10 ms of local work and a dependency B
 with a service time of 20 ms.
 """
 
+import pytest
+
 from simulator.config.loader import ConfigLoader
 from simulator.core.engine import Simulator
 from simulator.core.models import TimeInterval
@@ -22,15 +24,17 @@ from simulator.utils.time import ms_to_ns, ns_to_ms, s_to_ns
 ALWAYS = [PartialFailure(duration=TimeInterval(begin=0, end=s_to_ns(10)), p_fail=1.0)]
 
 
-def service(name, median_ms, deps=(), work_first=False, fails=False, timeout_ms=None, workers=10):
+def service(name, median_ms, deps=(), work_first=False, fails=False, timeout_ms=None, workers=10,
+            propagate_deadline=True):
     cfg = ServiceConfig(
         name=name, latency_median=ms_to_ns(median_ms), latency_lognorm_sigma=0.0, workers=workers,
         partial_failures=ALWAYS if fails else [],
         timeout=StaticTimeout(attempt_timeout=ms_to_ns(timeout_ms)) if timeout_ms else None,
     )
-    return ServiceRuntime(cfg=cfg, dependencies=list(deps), local_work_first=work_first).bind(
-        seed=1, record_events=True
-    )
+    return ServiceRuntime(
+        cfg=cfg, dependencies=list(deps), local_work_first=work_first,
+        propagate_deadline=propagate_deadline,
+    ).bind(seed=1, record_events=True)
 
 
 def call(target, times=1):
@@ -76,10 +80,15 @@ def test_if_the_work_fails_the_dependency_is_never_called():
     assert ended_at_ms(b) == []
 
 
-def test_if_the_work_runs_past_the_deadline_the_dependency_is_never_called():
-    """Test that the dependency is never called if the service's work runs past the deadline"""
+@pytest.mark.parametrize("propagate_deadline", [True, False])
+def test_if_the_work_runs_past_the_deadline_the_dependency_is_never_called(propagate_deadline):
+    """Test that the dependency is never called if the service's work runs past the deadline.
+
+    A's 10 ms of work is interrupted at the 5 ms deadline, even without
+    deadline propagation. Otherwise, B would run until 25 ms.
+    """
     b = service("b", 20)
-    a = service("a", 10, deps=[b], work_first=True, timeout_ms=5)
+    a = service("a", 10, deps=[b], work_first=True, timeout_ms=5, propagate_deadline=propagate_deadline)
     assert call(a) == [(5, False, DropReason.DEADLINE)]
     assert ended_at_ms(b) == []
 

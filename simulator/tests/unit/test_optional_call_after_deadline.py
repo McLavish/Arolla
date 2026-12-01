@@ -26,7 +26,8 @@ from simulator.runtime.service import ServiceConfig, ServiceRuntime
 from simulator.utils.time import ms_to_ns
 
 
-def make_service(name, median_ms, workers, deps=(), call_pattern="sequential", timeout_ms=None):
+def make_service(name, median_ms, workers, deps=(), call_pattern="sequential", timeout_ms=None,
+                 work_first=False):
     """A service with a fixed service time whose dependencies are all optional."""
     cfg = ServiceConfig(
         name=name,
@@ -40,6 +41,7 @@ def make_service(name, median_ms, workers, deps=(), call_pattern="sequential", t
         dependencies=list(deps),
         dependency_optionality=[True] * len(deps),
         dependency_call_pattern=call_pattern,
+        local_work_first=work_first,
     ).bind(seed=1)
 
 
@@ -48,16 +50,19 @@ def is_ms(timestamp_ns, expected_ms):
     return abs(timestamp_ns - ms_to_ns(expected_ms)) < ms_to_ns(0.01)
 
 
+@pytest.mark.parametrize("work_first", [False, True])
 @pytest.mark.parametrize("call_pattern", ["sequential", "parallel"])
-def test_the_attempt_times_out_when_the_late_answer_arrives(call_pattern):
-    """Test that the attempt times out when the late answer arrives.
+def test_the_attempt_times_out_when_the_late_answer_arrives(call_pattern, work_first):
+    """Test that a late response triggers an attempt timeout.
 
-    The example at the top of this file: `front` reports a timeout at 100 ms.
+    With `work_first`, `front` does 1 ms of work before calling `slow` at
+    11 ms. As in the example above, the response arrives at 100 ms and
+    `front` reports a timeout.
     """
     sim = Simulator(seed=1)
     slow = make_service("slow", median_ms=100, workers=1)
     front = make_service("front", median_ms=1, workers=10, deps=[slow],
-                         call_pattern=call_pattern, timeout_ms=50)
+                         call_pattern=call_pattern, timeout_ms=50, work_first=work_first)
 
     attempts = []
 

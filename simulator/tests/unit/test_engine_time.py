@@ -20,7 +20,9 @@ def test_an_event_in_the_past_is_refused():
 
     with pytest.raises(ValueError, match="cannot schedule an event at 50 ns"):
         sim.schedule(50, lambda: seen.append(sim.timestep))
+    sim.run()  # the refused event was not kept: nothing runs, and the clock stays at 100
     assert seen == [100]
+    assert sim.timestep == 100
 
 
 def test_an_event_now_or_later_is_accepted():
@@ -60,4 +62,5 @@ def test_run_until_does_not_move_the_clock_back():
     assert sim.timestep == 500
     with pytest.raises(ValueError, match="cannot run until 400 ns"):
         sim.run(until=400)
+    sim.run(until=500)  # the current instant: allowed
     assert sim.timestep == 500

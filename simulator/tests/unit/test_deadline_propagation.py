@@ -118,14 +118,16 @@ def test_an_earlier_deadline_of_the_whole_request_still_applies():
 # `propagate_deadline: false`. Below, service A gives up on an attempt after 15 ms.
 
 
-def make_caller(deps, propagate_deadline):
+def make_caller(deps, propagate_deadline=None, call_pattern="sequential"):
+    """Service A. Without `propagate_deadline` it is built with the default setting."""
     cfg = ServiceConfig(
         name="a", latency_median=ms_to_ns(5), latency_lognorm_sigma=0.0, workers=1,
         timeout=StaticTimeout(attempt_timeout=ms_to_ns(15)),
     )
-    return ServiceRuntime(cfg=cfg, dependencies=deps, propagate_deadline=propagate_deadline).bind(
-        seed=1, record_events=True
-    )
+    setting = {} if propagate_deadline is None else {"propagate_deadline": propagate_deadline}
+    return ServiceRuntime(
+        cfg=cfg, dependencies=deps, dependency_call_pattern=call_pattern, **setting
+    ).bind(seed=1, record_events=True)
 
 
 def call(target):
@@ -141,7 +143,7 @@ def call(target):
 def test_by_default_a_dependency_stops_at_the_deadline_of_its_caller():
     """Test that by default a dependency stops at the deadline of its caller"""
     b = make_service(median_ms=20)
-    assert call(make_caller([b], propagate_deadline=True)) == (15, DEADLINE)
+    assert call(make_caller([b])) == (15, DEADLINE)
     assert service_attempts(b) == [(15, DEADLINE)]
 
 
@@ -178,6 +180,31 @@ def test_after_giving_up_the_service_does_not_call_its_next_dependency():
     assert call(make_caller([b, c], propagate_deadline=False)) == (15, DEADLINE)
     assert service_attempts(b) == [(20, OK)]
     assert service_attempts(c) == []
+
+
+def test_after_giving_up_during_its_second_call_the_service_does_not_call_its_third():
+    """Test that a service does not make further calls after timing out.
+
+    A calls B, C and D sequentially. B answers at 1 ms. A times out at
+    15 ms, before C answers at 21 ms, and never calls D.
+    """
+    b, c, d = make_service(median_ms=1), make_service(median_ms=20), make_service(median_ms=1)
+    assert call(make_caller([b, c, d], propagate_deadline=False)) == (15, DEADLINE)
+    assert service_attempts(c) == [(21, OK)]
+    assert service_attempts(d) == []
+
+
+def test_without_propagation_a_late_answer_to_parallel_calls_is_ignored():
+    """Test that late responses to parallel calls are ignored without deadline propagation.
+
+    A calls B in parallel mode and times out at 15 ms. B answers at 20 ms,
+    but A does not report another result.
+    """
+    b = make_service(median_ms=20)
+    a = make_caller([b], propagate_deadline=False, call_pattern="parallel")
+    assert call(a) == (15, DEADLINE)
+    assert service_attempts(a) == [(15, DEADLINE)]
+    assert a.in_flight == 0
 
 
 def test_an_answer_in_time_is_used_as_usual():

@@ -74,6 +74,38 @@ def test_a_load_spike_starts_and_ends_on_time():
     assert count_between(times, 11, 21) < 30
 
 
+def test_the_spike_rate_stops_when_the_spike_ends():
+    """Test that the request rate returns to baseline after the spike.
+
+    The rate is 1 request/s, rising to 1000 requests/s from 10 s to 11 s.
+    At the baseline rate, only about 1 in 20 runs should have a request
+    within 50 ms after the spike ends.
+    """
+    load_spikes = [spike(10, 11, 1000)]
+    runs_with_an_early_request = sum(
+        count_between(arrival_times(Workload(1, 12, load_spikes, seed, exact_arrivals=True)), 11, 11.05) > 0
+        for seed in range(20)
+    )
+    assert runs_with_an_early_request <= 5
+
+
+def test_the_countdown_carries_over_when_the_rate_changes():
+    """Test that elapsed waiting time is accounted for when the request rate changes.
+
+    The rate is 1 request/s, rising to 1000 requests/s from 10 s to 11 s.
+    The mean wait after each rate change is one interarrival interval at
+    the new rate (1 ms and 1 s, respectively). Without accounting for
+    elapsed waiting time, both waits would be roughly twice as long.
+    """
+    after_start, after_end = [], []
+    for seed in range(100):
+        times = arrival_times(Workload(1, 21, [spike(10, 11, 1000)], seed, exact_arrivals=True))
+        after_start.append(min(t for t in times if t >= s_to_ns(10)) - s_to_ns(10))
+        after_end.append(min((t for t in times if t >= s_to_ns(11)), default=s_to_ns(21)) - s_to_ns(11))
+    assert ms_to_ns(0.5) < sum(after_start) / 100 < ms_to_ns(1.5)
+    assert ms_to_ns(500) < sum(after_end) / 100 < ms_to_ns(1500)
+
+
 def test_a_very_short_load_spike_still_gets_its_extra_requests():
     """Test that a very short load spike still gets its extra requests.
 

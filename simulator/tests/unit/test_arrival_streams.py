@@ -13,6 +13,7 @@ import random
 from simulator.config.builders.runtime import arrival_seed, build_workload
 from simulator.config.loader import ConfigLoader
 from simulator.config.schema import WorkloadConfig
+from simulator.core.engine import Simulator
 from simulator.utils.time import s_to_ns
 
 CONFIG = """
@@ -96,6 +97,22 @@ class TestArrivalStreams:
         workload = build_workload(cfg)
         assert [workload._rng.random() for _ in range(5)] == [expected.random() for _ in range(5)]
 
+    def test_the_first_client_on_each_service_arrives_like_a_lone_client(self):
+        """Test that the first client on each service behaves like a lone client.
+
+        `first.0` on svc-a and `other-arm.0` on svc-b send requests at exactly
+        the same times as a single client with `rng_seed: 7`.
+        """
+        sim = Simulator(seed=1)
+        alone = []
+        workload = build_workload(WorkloadConfig(base_rps=50, duration_s=4, rng_seed=7))
+        workload.drive(sim, lambda s: alone.append(s.timestep))
+        sim.run(until=s_to_ns(4))
+
+        seen = arrivals_per_client()
+        assert seen["first.0"] == tuple(alone)
+        assert seen["other-arm.0"] == tuple(alone)
+
     def test_each_position_and_replica_gets_its_own_stable_seed(self):
         """Test that every (position, replica) pair gets its own seed, the same on every run"""
         seeds = {
@@ -105,6 +122,8 @@ class TestArrivalStreams:
         }
         assert len(set(seeds.values())) == len(seeds)
         assert seeds == {key: arrival_seed(7, *key) for key in seeds}
+        # Check that the seed is stable across processes, unlike Python's built-in hash().
+        assert arrival_seed(7, 1, 0) == 3434051385
         # Another configured seed is another family of streams.
         assert arrival_seed(8, 1, 0) != arrival_seed(7, 1, 0)
         # No configured seed behaves like seed 0.

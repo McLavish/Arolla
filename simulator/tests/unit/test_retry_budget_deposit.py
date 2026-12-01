@@ -53,6 +53,7 @@ class TestDeposit:
         """Test that a ratio with more than two decimals is used as it is"""
         # 100 successes at 0.0867 are 8.67 retries: 8 whole ones. 12 are 1.04.
         assert earned(0.0867, 100) == 8
+        assert earned(0.0867, 104) == 9  # 104 x 0.0867 = 9.02. With 0.086 it would be 8.94
         assert earned(0.0867, 12) == 1   # 12 x 0.0867 = 1.04
         assert earned(0.025, 40) == 1    # 40 x 0.025 = 1
 
@@ -72,6 +73,7 @@ class TestDeposit:
     def test_the_balance_is_still_capped(self, earned):
         """Test that the budget never holds more than `max_retries` retries"""
         assert earned(0.5, 1000) == 10   # max_retries
+        assert earned(3.0, 1000) == 10   # also when one success pays for 3 retries
 
 
 def test_only_first_attempt_successes_fund_the_client_budget():

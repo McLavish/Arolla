@@ -62,6 +62,7 @@ def refuses_a_retry(side, kind, threshold, window, failures):
 @pytest.mark.parametrize("threshold, window, failures_below", [
     (0.1, 10, 0),
     (0.15, 10, 1),      # opens at 2 of 10, not 1
+    (0.25, 10, 2),      # opens at 3 of 10, not 2
     (0.29, 100, 28),    # opens at 29 of 100, not 28
     (1.0, 10, 9),       # opens when every result failed
 ])

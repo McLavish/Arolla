@@ -60,6 +60,22 @@ class TestQueueAverage:
         column = queue_column([attempt(0.2, 0), attempt(0.4, 6)])
         assert column[0] == 3.0
 
+    def test_the_average_is_the_mean_of_the_queue_lengths(self):
+        """Test that the metric is the mean of the queue lengths, with its fraction"""
+        assert queue_column([attempt(0.2, 1), attempt(0.4, 2)])[0] == 1.5  # not rounded down to 1
+        # Not the median, which is 0.
+        assert queue_column([attempt(0.2, 0), attempt(0.4, 0), attempt(0.6, 9)])[0] == 3.0
+
+    def test_a_failed_call_that_saw_a_queue_is_still_a_measurement(self):
+        """Test that a failed call that saw a real queue counts in the average.
+
+        One call is served with 10 queued. The next is turned away with 50 queued.
+        Only the placeholder -1 is left out, so the average is (10 + 50) / 2 = 30.
+        """
+        turned_away = attempt(0.4, 50, success=False)
+        turned_away.drop_reason = DropReason.QUEUE_FULL
+        assert queue_column([attempt(0.2, 10), turned_away])[0] == 30.0
+
     def test_a_local_timeout_recorded_by_the_client_does_not_lower_the_average(self):
         """Test that local timeouts recorded by a real client do not lower the average.
 

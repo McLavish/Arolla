@@ -37,10 +37,10 @@ def run(limiter):
 
 
 @pytest.mark.parametrize("limiter, retries_allowed", [
-    # 5 tokens to start with, 2 more each second for 4 seconds.
-    ("{type: bursty, max_requests: 5, period_ms: 1000, refill_rate: 2}", (5, 14)),
+    # 5 tokens to start with, 2 more each second for almost 4 seconds.
+    ("{type: bursty, max_requests: 5, period_ms: 1000, refill_rate: 2}", (12, 13)),
     # 6 retries in each of the four one-second windows.
-    ("{type: fixed_window, max_requests: 6, period_ms: 1000}", (6, 24)),
+    ("{type: fixed_window, max_requests: 6, period_ms: 1000}", (24, 24)),
 ])
 def test_a_refused_retry_does_not_end_the_run(limiter, retries_allowed):
     """Test that a refused retry does not end the run"""

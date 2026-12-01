@@ -108,6 +108,22 @@ class TestClientWithItsOwnPolicy:
         assert at_ms(root.attempts[0].interval.end, 10)
         assert client.attempts_total == 1
 
+    def test_a_failure_in_time_does_not_trigger_a_second_decision(self):
+        """Test that a call's timeout is ignored after it returns a failure.
+
+        The service takes 10 ms and always fails, with a 15 ms timeout.
+        The first call fails at 10 ms and the retry starts immediately.
+        The first call's timeout at 15 ms is ignored. The retry fails at
+        20 ms, yielding [failure, failure], not [failure, timeout].
+        """
+        svc = make_service(median_ms=10, fail_until_ms=10_000)
+        client = make_client(svc, max_attempts=2)
+        run_one(client)
+
+        (root,) = client.roots
+        assert [a.drop_reason for a in root.attempts] == [DropReason.SERVER_FAILURE] * 2
+        assert at_ms(root.attempts[1].interval.end, 20)
+
     def test_a_retry_that_answers_in_time_succeeds_after_a_timed_out_call(self):
         """Test that a retry that answers in time succeeds after a call that timed out.
 

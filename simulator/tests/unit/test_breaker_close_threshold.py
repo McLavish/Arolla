@@ -92,9 +92,15 @@ def test_too_few_results_do_not_close_it():
 
 
 def test_it_does_not_close_before_the_open_delay():
-    """Test that successes do not close the breaker before the open delay (500 ms) is over"""
+    """Test that the breaker stays open until the 500 ms open delay has elapsed.
+
+    The breaker opens at about 0 ms after ten failures. By 140 ms, 40 of
+    its 50 results are successes, meeting the 80% success threshold.
+    The breaker stays open until another success at 600 ms closes it.
+    """
     breaker = opened(0.8)
-    # 100 ms after it opened: the ten failures are still in the window anyway.
-    for i in range(5):
+    for i in range(40):
         breaker.add_result(True, ms_to_ns(100) + i * ms_to_ns(1))
     assert breaker.get_state() == CBState.OPEN
+    breaker.add_result(True, ms_to_ns(600))
+    assert breaker.get_state() == CBState.CLOSED

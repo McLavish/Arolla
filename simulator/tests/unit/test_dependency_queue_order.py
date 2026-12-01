@@ -125,6 +125,35 @@ def test_a_call_reaches_an_idle_dependency_at_the_instant_it_is_sent(call_patter
 
     answered_at = {}
     send(sim, front, "A", 0, answered_at)
+    sim.run(until=0)
+    assert db.in_flight == 1  # `db` has the call at 0 ms exactly, not a nanosecond later
     sim.run()
 
     assert is_ms(answered_at["A"], 15)
+
+
+def test_calls_waiting_at_a_dependency_are_served_oldest_first():
+    """Test that a busy dependency serves queued calls in arrival order.
+
+    `db` has one worker. `other` has 10 and calls `db` immediately.
+
+    0 ms   A arrives; `db` starts A's call
+    1 ms   B arrives; its call queues
+    2 ms   C arrives; its call queues behind B's
+    10 ms   `db` finishes A's call and starts B's
+    20 ms   `db` finishes B's call and starts C's
+    30 ms   `db` finishes C's call
+    """
+    sim = Simulator(seed=1)
+    db = make_service("db", workers=1, always_fails=True)
+    other = make_service("other", workers=10, deps=[db])
+
+    answered_at = {}
+    send(sim, other, "A", 0, answered_at)
+    send(sim, other, "B", 1, answered_at)
+    send(sim, other, "C", 2, answered_at)
+    sim.run()
+
+    assert is_ms(answered_at["A"], 10)
+    assert is_ms(answered_at["B"], 20)
+    assert is_ms(answered_at["C"], 30)

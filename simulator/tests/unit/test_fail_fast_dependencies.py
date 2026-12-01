@@ -25,16 +25,18 @@ ALWAYS = [PartialFailure(duration=TimeInterval(begin=0, end=s_to_ns(10)), p_fail
 
 
 def service(name, median_ms, fails=False, timeout_ms=None, workers=10, queue_capacity=None,
-            deps=(), optional=(), fail_fast=False):
+            deps=(), optional=(), fail_fast=None):
+    """A service with parallel calls. Without `fail_fast` it is built with the default setting."""
     cfg = ServiceConfig(
         name=name, latency_median=ms_to_ns(median_ms), latency_lognorm_sigma=0.0, workers=workers,
         queue_capacity=queue_capacity, partial_failures=ALWAYS if fails else [],
         timeout=StaticTimeout(attempt_timeout=ms_to_ns(timeout_ms)) if timeout_ms else None,
     )
+    setting = {} if fail_fast is None else {"dependency_fail_fast": fail_fast}
     return ServiceRuntime(
         cfg=cfg, dependencies=list(deps),
         dependency_optionality=[dep in optional for dep in deps],
-        dependency_call_pattern="parallel", dependency_fail_fast=fail_fast,
+        dependency_call_pattern="parallel", **setting,
     ).bind(seed=1, record_events=True)
 
 
@@ -64,13 +66,15 @@ def test_with_fail_fast_it_gives_up_when_the_first_call_fails():
     assert a.in_flight == 0
 
 
-def test_a_failed_optional_call_does_not_end_the_attempt():
-    """Test that a failed optional call does not end the attempt.
+@pytest.mark.parametrize("optional_call_is_first", [True, False])
+def test_a_failed_optional_call_does_not_end_the_attempt(optional_call_is_first):
+    """Test that an optional call failure does not end the attempt, regardless of call order.
 
-    A waits for the slow call, then does its own 10 ms of work.
+    A waits for the slow call before doing its own 10 ms of work.
     """
-    fast = service("fast", 10, fails=True)
-    a = service("a", 10, deps=[fast, service("slow", 100)], optional=[fast], fail_fast=True)
+    fast, slow = service("fast", 10, fails=True), service("slow", 100)
+    deps = [fast, slow] if optional_call_is_first else [slow, fast]
+    a = service("a", 10, deps=deps, optional=[fast], fail_fast=True)
     assert call(a) == (110, True, DropReason.NONE)
 
 
