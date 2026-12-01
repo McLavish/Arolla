@@ -32,15 +32,22 @@ def record(timeout, successes=0, failures=0, latency_ms=40):
 
 
 def test_the_timeout_follows_the_latency_of_successful_attempts():
-    """Test that the timeout follows the latency of the successful attempts.
+    """Test that the timeout adapts to the latency of successful attempts.
 
-    The example at the top of this file.
+    As in the example above, 21 attempts take 2, 4, ..., 42 ms.
+    The p95 latency is 40 ms, giving a timeout of 80 ms.
+    The timeout retains its initial value until the tenth success.
     """
     timeout = AdaptiveTimeout(initial_attempt_timeout=ms_to_ns(100))
+    latencies_ms = list(range(2, 44, 2))
 
-    record(timeout, successes=9)
+    for latency_ms in latencies_ms[:9]:
+        record(timeout, successes=1, latency_ms=latency_ms)
     assert timeout_ms(timeout) == 100  # still the starting value
-    record(timeout, successes=1)
+    record(timeout, successes=1, latency_ms=latencies_ms[9])
+    assert timeout_ms(timeout) < 100   # ten successes: it has adapted
+    for latency_ms in latencies_ms[10:]:
+        record(timeout, successes=1, latency_ms=latency_ms)
     assert timeout_ms(timeout) == 80
 
 
@@ -98,9 +105,41 @@ def test_the_timeout_stays_between_its_bounds():
     record(high, successes=10, failures=30)  # 320 ms is above the highest value allowed
     assert timeout_ms(high) == 200
 
+    slow = AdaptiveTimeout(initial_attempt_timeout=ms_to_ns(100), max_timeout=ms_to_ns(200))
+    record(slow, successes=10, latency_ms=150)  # 2 * 150 ms is above the highest value allowed
+    assert timeout_ms(slow) == 200
+
     short = AdaptiveTimeout(initial_attempt_timeout=ms_to_ns(100), max_timeout=ms_to_ns(200))
     record(short, failures=5)  # 10 * 100 ms is above the highest value allowed
     assert timeout_ms(short) == 200
+
+
+def test_the_latency_is_taken_over_the_last_100_successful_attempts():
+    """Test that the timeout uses only the last `window_size` (100) successful attempts.
+
+    After 50 attempts of 100 ms and 50 of 10 ms, the p95 latency is
+    100 ms and the timeout is 200 ms. Another 50 attempts of 10 ms
+    push the slow attempts out of the window, reducing the timeout to 20 ms.
+    """
+    timeout = AdaptiveTimeout(initial_attempt_timeout=ms_to_ns(100))
+    record(timeout, successes=50, latency_ms=100)
+    record(timeout, successes=50, latency_ms=10)
+    assert timeout_ms(timeout) == 200
+    record(timeout, successes=50, latency_ms=10)
+    assert timeout_ms(timeout) == 20
+
+
+def test_the_success_rate_is_taken_over_the_last_50_attempts():
+    """Test that the success rate uses only the last `success_rate_window` (50) attempts.
+
+    After 60 failures and 40 successes, the windowed success rate is 0.8
+    and the timeout remains at 80 ms. Across all 100 attempts, the rate
+    would be 0.4, raising the timeout to 200 ms.
+    """
+    timeout = AdaptiveTimeout(initial_attempt_timeout=ms_to_ns(100))
+    record(timeout, failures=60)
+    record(timeout, successes=40)
+    assert timeout_ms(timeout) == 80
 
 
 SCENARIO = """
@@ -205,6 +244,27 @@ def test_a_call_that_the_service_retries_is_one_result_for_the_client_timeout():
     assert [a.success for a in root.attempts] == [False, True]
     assert [ns / ms_to_ns(1) for ns in timeout._latencies] == pytest.approx([50], abs=0.01)
     assert list(timeout._successes) == [True]
+
+
+def test_a_call_the_client_gave_up_on_is_one_result_for_the_client_timeout():
+    """Test that a timed-out call contributes exactly one result to the adaptive timeout.
+
+    The client has a 100 ms timeout and no retries. It records a failure
+    at 100 ms and ignores the service's response at 200 ms.
+    """
+    service = ServiceRuntime(cfg=ServiceConfig(
+        name="svc", latency_median=ms_to_ns(200), latency_lognorm_sigma=0.0, workers=1,
+    )).bind(seed=1)
+    timeout = AdaptiveTimeout(initial_attempt_timeout=ms_to_ns(100))
+    client = ClientRuntime(cfg=ClientConfig(timeout=timeout), service=service)
+
+    sim = Simulator(seed=1)
+    client.start_request(sim)
+    sim.run()
+
+    (root,) = client.roots
+    assert [a.drop_reason for a in root.attempts] == [DropReason.DEADLINE]
+    assert list(timeout._successes) == [False]
 
 
 def test_the_client_timeout_leaves_time_for_the_retries_of_the_service():

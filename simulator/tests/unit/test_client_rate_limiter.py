@@ -6,7 +6,7 @@ retries per failed request. If every call fails, the client would send
 approximately 600 retries without rate limiting.
 
 A token bucket with an initial capacity of 5 tokens and a refill rate
-of 2 tokens per second allows between 5 and 13 retries.
+of 2 tokens per second allows 12 or 13 retries.
 """
 
 import random
@@ -53,10 +53,10 @@ def retry_times(client):
 
 
 @pytest.mark.parametrize("limiter, retries_allowed", [
-    # 5 tokens to start with, 2 more each second for 4 seconds.
-    ("{type: bursty, max_requests: 5, period_ms: 1000, refill_rate: 2}", (5, 13)),
+    # 5 tokens to start with, 2 more each second for almost 4 seconds.
+    ("{type: bursty, max_requests: 5, period_ms: 1000, refill_rate: 2}", (12, 13)),
     # 6 retries in each of the four one-second windows.
-    ("{type: fixed_window, max_requests: 6, period_ms: 1000}", (6, 24)),
+    ("{type: fixed_window, max_requests: 6, period_ms: 1000}", (24, 24)),
 ])
 def test_the_limiter_holds_back_the_retries_of_the_client(limiter, retries_allowed):
     """Test that the limiter holds back the retries of the client.
@@ -81,14 +81,14 @@ def test_without_a_limiter_every_failed_call_is_retried():
 def test_a_leaky_limiter_spaces_the_retries():
     """Test that a leaky limiter spaces the retries.
 
-    10 retries per second: two retries are never less than 100 ms apart.
+    10 retries per second: the retries wait in line and leave exactly 100 ms apart.
     """
     client = run("rate_limiter: {type: leaky, max_requests: 10, period_ms: 1000, max_attempts: 4}")[0]
 
     times = retry_times(client)
     assert len(times) > 30
     gaps = [later - earlier for earlier, later in zip(times, times[1:])]
-    assert min(gaps) >= ms_to_ns(100)
+    assert min(gaps) == ms_to_ns(100)
 
 
 def test_a_retry_waits_for_the_longer_of_the_two_delays():
